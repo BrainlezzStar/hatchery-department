@@ -680,7 +680,7 @@ try {
     setStatus("Uploading your backup…");
     try {
       const timestamp = new Date().toISOString();
-      const {artwork:images,...progress}=snapshot;const latest=doc(db,"users",user.uid,"backups","latest");const old=await getDoc(latest);const oldKeys=old.exists()?old.data().artworkKeys||[]:[];const keys=Object.keys(images);if(keys.length+oldKeys.filter(k=>!keys.includes(k)).length>498)throw Error("Too many artwork changes for one atomic backup");const batch=writeBatch(db);for(const k of keys)batch.set(doc(db,"users",user.uid,"backups","art-"+k),{image:images[k]});for(const k of oldKeys)if(!keys.includes(k))batch.delete(doc(db,"users",user.uid,"backups","art-"+k));batch.set(latest,{data:progress,savedAt:timestamp,artworkKeys:keys});await batch.commit();
+      const {artwork:images,...progress}=snapshot;const latest=doc(db,"users",user.uid,"backups","latest");const old=await getDoc(latest);const oldKeys=old.exists()?old.data().artworkKeys||[]:[];const keys=Object.keys(images);if(keys.length+oldKeys.filter(k=>!keys.includes(k)).length>498)throw Error("Too many artwork changes for one atomic backup");const batch=writeBatch(db);for(const k of keys)batch.set(doc(db,"users",user.uid,"backups","art-"+k),{image:images[k]});for(const k of oldKeys)if(!keys.includes(k))batch.delete(doc(db,"users",user.uid,"backups","art-"+k));batch.set(latest,{dataJson:JSON.stringify(progress),savedAt:timestamp,artworkKeys:keys});await batch.commit();
       setStatus("Cloud backup saved successfully!");
       detail.textContent = "Last cloud backup: " + new Date(timestamp).toLocaleString();
     } catch (err) { setStatus("Cloud backup failed: " + errorMessage(err)); }
@@ -695,12 +695,13 @@ try {
       const result = await getDoc(doc(db, "users", user.uid, "backups", "latest"));
       if (!result.exists()) { setStatus("No cloud backup found yet. Save one from your old phone first."); return; }
       const record = result.data();
-      if (!validBackup(record.data)) { setStatus("Cloud backup has an invalid format; nothing was changed."); return; }
+      const cloudData = typeof record.dataJson === "string" ? JSON.parse(record.dataJson) : record.data;
+      if (!validBackup(cloudData)) { setStatus("Cloud backup has an invalid format; nothing was changed."); return; }
       const date = record.savedAt ? new Date(record.savedAt).toLocaleString() : "unknown date";
       if (!confirm("Cloud backup from " + date + ".\n\nRESTORE will REPLACE all local hunts, archive and collection progress on this device. Make a Download Backup first if you need the current data. Continue?")) {
         setStatus("Restore cancelled. Your local counts are unchanged."); return;
       }
-      const replacement = JSON.parse(JSON.stringify(record.data));
+      const replacement = JSON.parse(JSON.stringify(cloudData));
       if(Array.isArray(record.artworkKeys)){replacement.artwork={};for(const k of record.artworkKeys){const a=await getDoc(doc(db,"users",user.uid,"backups","art-"+k));if(!a.exists())throw Error("Missing cloud artwork: "+k);replacement.artwork[k]=a.data().image;}}
       await restoreAll(replacement);
       setStatus("Cloud backup restored! Your local counters are updated.");
